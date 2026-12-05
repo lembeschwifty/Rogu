@@ -1,5 +1,7 @@
 # rogu
 
+<img src="docs/rogu.png" alt="Rogu" width="180">
+
 **rogu** is a meme search and curation app with the persona of an overconfident alien.
 It searches the internet for the dankest memes, ranks them, and lets a community of
 users up/down-vote to curate the best selection.
