@@ -15,13 +15,15 @@ SLACK_VERIFICATION_TOKEN = os.environ.get("SLACK_VERIFICATION_TOKEN", "")
 GOOGLE_CHAT_BEARER_TOKEN = os.environ.get("GOOGLE_CHAT_BEARER_TOKEN", "")
 
 PERSONA_LINES = [
-    "Behold, mortal. The dankest meme on the internet, delivered by me.",
-    "I am Rogu. You are welcome.",
+    "Everyone make way for old Rogu — the dankest meme is coming through!",
+    "Rogu is daddy! And daddy found you a meme.",
+    "Kiss Rogu once again... and enjoy this meme.",
+    "Dammmm. That's a dank one, Stan.",
     "This meme? Flawless. Much like myself.",
-    "Prepare yourself. Peak dankness incoming.",
-    "Another masterpiece, courtesy of yours truly.",
     "I have seen a thousand memes across a thousand dimensions. This one reigns supreme.",
 ]
+
+COMMANDS = ("/rogu", "/hoedown")
 
 
 def query_rogu(q="", sort="hot", refresh=False):
@@ -135,7 +137,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"error": "bad token"}, 401)
                 return
             text = data.get("text", "") or ""
-            text = text.replace("/meme", "").replace("/dank", "").strip()
+            for cmd in COMMANDS:
+                text = text.replace(cmd, "")
+            text = text.strip()
             if data.get("type") == "event_callback":
                 event = data.get("event", {})
                 text = re.sub(r"<@\w+>", "", event.get("text", "")).strip()
