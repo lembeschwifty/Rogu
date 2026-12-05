@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rogu</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>rogu</h1>
+  <p class="tagline">Search the internet. Vote. Curate the dankest.</p>
+  <form id="search-form">
+    <input id="search-input" type="search" placeholder="Search memes..." autocomplete="off">
+    <button type="submit">Search</button>
+    <button type="button" id="refresh-btn" title="Pull fresh memes from the internet">Refresh</button>
+  </form>
+  <nav id="sort-tabs">
+    <button data-sort="hot" class="active">Hot</button>
+    <button data-sort="top">Top</button>
+    <button data-sort="new">New</button>
+  </nav>
+  <details id="settings">
+    <summary>Preferences</summary>
+    <div class="settings-body">
+      <label class="nsfw-toggle">
+        <input type="checkbox" id="pref-nsfw">
+        Mild NSFW (18+) content
+        <span class="hint">Explicit/graphic content is always blocked.</span>
+      </label>
+      <fieldset>
+        <legend>Boost themes in ranking</legend>
+        <label><input type="checkbox" class="pref-theme" value="dark"> Dark humor</label>
+        <label><input type="checkbox" class="pref-theme" value="tech"> Dark tech humor</label>
+        <label><input type="checkbox" class="pref-theme" value="dad"> American dad references</label>
+        <label><input type="checkbox" class="pref-theme" value="rickmorty"> Rick and Morty references</label>
+      </fieldset>
+    </div>
+  </details>
+</header>
+<main>
+  <section id="feed"><p class="loading">Loading memes...</p></section>
+  <aside>
+    <h2>Community Leaderboard</h2>
+    <ol id="leaderboard"></ol>
+  </aside>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>
