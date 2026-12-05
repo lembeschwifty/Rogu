@@ -6,6 +6,8 @@ from urllib.parse import parse_qs
 
 import app as rogu
 
+rogu.maybe_start_scheduler()
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 
@@ -70,10 +72,17 @@ def application(environ, start_response):
         if method == "GET" and path == "/api/memes":
             sort = qs.get("sort", ["hot"])[0]
             q = qs.get("q", [None])[0] or None
+            refresh = qs.get("refresh", ["0"])[0] == "1"
             prefs = rogu.get_prefs(conn, voter)
-            if qs.get("refresh", ["0"])[0] == "1":
-                rogu.refresh_from_web(conn, q=q, sort=sort)
-            memes = rogu.ranked_memes(conn, sort=sort, q=q, allow_nsfw=prefs["nsfw"], boost_themes=prefs["themes"])
+            fthemes = tuple(t for t in (qs.get("themes", [""])[0].split(",") if qs.get("themes") else []) if t in rogu.moderation.THEMES)
+            key = ("memes", sort, q, prefs["nsfw"], tuple(prefs["themes"]), fthemes)
+            memes = None if refresh else rogu.cache_get(key)
+            if memes is None:
+                if refresh:
+                    rogu.refresh_from_web(conn, q=q, sort=sort)
+                memes = rogu.ranked_memes(conn, sort=sort, q=q, allow_nsfw=prefs["nsfw"], boost_themes=prefs["themes"], filter_themes=fthemes)
+                if not refresh:
+                    rogu.cache_set(key, memes)
             return _json_response(start_response, {"memes": memes, "prefs": prefs})
         if method == "GET" and path == "/api/leaderboard":
             return _json_response(start_response, {"leaderboard": rogu.community_leaderboard(conn)})
@@ -98,6 +107,7 @@ def application(environ, start_response):
                     "INSERT INTO votes (voter, meme_id, dir) VALUES (?, ?, ?) ON CONFLICT(voter, meme_id) DO UPDATE SET dir = excluded.dir",
                     (voter, meme_id, d))
             conn.commit()
+            rogu.clear_cache()
             row = conn.execute(
                 "SELECT COALESCE(SUM(CASE WHEN dir > 0 THEN 1 ELSE 0 END), 0) ups, COALESCE(SUM(CASE WHEN dir < 0 THEN 1 ELSE 0 END), 0) downs FROM votes WHERE meme_id = ?",
                 (meme_id,)).fetchone()

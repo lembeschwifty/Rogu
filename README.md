@@ -101,7 +101,16 @@ Set it as the app icon/avatar on each platform:
 
 ## API
 
-- `GET /api/memes?sort=hot|top|new&q=...&refresh=1` — ranked memes (+ current prefs).
+- `GET /api/memes?sort=hot|top|new&q=...&themes=dark,tech&refresh=1` — ranked memes
+  (+ current prefs). `q` uses the keyword index; `themes` filters to selected
+  categories (the "Search selected themes" button uses this).
+- **Automation:** a background scheduler refreshes all enabled sources daily at
+  `REFRESH_HOUR` (default 3 AM server time, off-peak). Per-source `last_fetched`
+  tracking skips sources fetched within `FETCH_MIN_INTERVAL` (default 1 h), and
+  meme ids are deduplicated on insert, so re-runs never duplicate content.
+  Search results are cached for `CACHE_TTL` seconds (default 60) and the cache is
+  invalidated on votes and refreshes. Titles are indexed into an inverted keyword
+  index (`index_terms`) so searches rank by matched terms.
 - `GET /api/leaderboard` — community-curated top memes.
 - `GET /api/sources` — configured meme sources; `POST /api/sources` — `{"action": "add"|"toggle"|"remove", ...}`.
 - `GET /api/source-board` — per-source dankness leaderboard from votes.

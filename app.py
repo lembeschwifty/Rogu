@@ -1,10 +1,20 @@
 import json
 import math
 import os
+import re
 import secrets
 import sqlite3
+import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+try:
+    from http.server import ThreadingHTTPServer
+except ImportError:
+    from socketserver import ThreadingMixIn
+
+    class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
+        daemon_threads = True
 from urllib.parse import urlparse, parse_qs
 
 import moderation
@@ -59,9 +69,48 @@ CREATE TABLE IF NOT EXISTS sources (
     value TEXT NOT NULL,
     enabled INTEGER NOT NULL DEFAULT 1,
     created_at REAL NOT NULL,
+    last_fetched REAL NOT NULL DEFAULT 0,
     UNIQUE(kind, value)
 );
+CREATE TABLE IF NOT EXISTS index_terms (
+    term TEXT NOT NULL,
+    meme_id TEXT NOT NULL,
+    PRIMARY KEY (term, meme_id)
+);
 """
+
+CACHE_TTL = float(os.environ.get("CACHE_TTL", "60"))
+FETCH_MIN_INTERVAL = float(os.environ.get("FETCH_MIN_INTERVAL", "3600"))
+_cache = {}
+_cache_lock = threading.Lock()
+
+
+def cache_get(key):
+    with _cache_lock:
+        item = _cache.get(key)
+        if item and time.time() - item[0] < CACHE_TTL:
+            return item[1]
+    return None
+
+
+def cache_set(key, value):
+    with _cache_lock:
+        _cache[key] = (time.time(), value)
+
+
+def clear_cache():
+    with _cache_lock:
+        _cache.clear()
+
+
+def tokenize(text):
+    return re.findall(r"[a-z0-9]+", (text or "").lower())
+
+
+def index_meme(conn, meme_id, title):
+    conn.execute("DELETE FROM index_terms WHERE meme_id = ?", (meme_id,))
+    for term in set(tokenize(title)):
+        conn.execute("INSERT OR IGNORE INTO index_terms (term, meme_id) VALUES (?, ?)", (term, meme_id))
 
 
 def get_db():
@@ -71,6 +120,10 @@ def get_db():
     cols = [r["name"] for r in conn.execute("PRAGMA table_info(memes)").fetchall()]
     if "nsfw" not in cols:
         conn.execute("ALTER TABLE memes ADD COLUMN nsfw INTEGER NOT NULL DEFAULT 0")
+        conn.commit()
+    src_cols = [r["name"] for r in conn.execute("PRAGMA table_info(sources)").fetchall()]
+    if "last_fetched" not in src_cols:
+        conn.execute("ALTER TABLE sources ADD COLUMN last_fetched REAL NOT NULL DEFAULT 0")
         conn.commit()
     ensure_default_sources(conn)
     return conn
@@ -126,23 +179,37 @@ def store_meme(conn, meme):
             1 if meme.get("over_18") else 0,
         ),
     )
+    index_meme(conn, meme["id"], meme["title"])
     conn.commit()
 
 
-def refresh_from_web(conn, q=None, sort="hot"):
+def refresh_from_web(conn, q=None, sort="hot", force=True):
     fetched = 0
-    for meme in sources.search_memes(q=q, sort=sort, subreddits=enabled_subreddits(conn)):
-        result = moderation.classify(meme)
-        if result["blocked"]:
-            conn.execute(
-                "INSERT OR IGNORE INTO hidden (meme_id, reason, created_at) VALUES (?, ?, ?)",
-                (meme["id"], result["blocked"], time.time()),
-            )
-            conn.commit()
+    now = time.time()
+    for sub in enabled_subreddits(conn):
+        row = conn.execute("SELECT id, last_fetched FROM sources WHERE kind = 'subreddit' AND value = ?", (sub,)).fetchone()
+        if not force and row and now - row["last_fetched"] < FETCH_MIN_INTERVAL:
             continue
-        store_meme(conn, meme)
-        fetched += 1
+        for meme in sources.search_memes(q=q, sort=sort, subreddits=[sub]):
+            fetched += _ingest(conn, meme)
+        if row:
+            conn.execute("UPDATE sources SET last_fetched = ? WHERE id = ?", (now, row["id"]))
+            conn.commit()
+    clear_cache()
     return fetched
+
+
+def _ingest(conn, meme):
+    result = moderation.classify(meme)
+    if result["blocked"]:
+        conn.execute(
+            "INSERT OR IGNORE INTO hidden (meme_id, reason, created_at) VALUES (?, ?, ?)",
+            (meme["id"], result["blocked"], time.time()),
+        )
+        conn.commit()
+        return 0
+    store_meme(conn, meme)
+    return 1
 
 
 def get_prefs(conn, voter):
@@ -199,15 +266,29 @@ def source_leaderboard(conn):
     return board
 
 
-def ranked_memes(conn, sort="hot", q=None, limit=60, allow_nsfw=False, boost_themes=()):
+def ranked_memes(conn, sort="hot", q=None, limit=60, allow_nsfw=False, boost_themes=(), filter_themes=()):
     now = time.time()
     src_wilson = source_dankness_map(conn)
     where = "WHERE h.meme_id IS NULL AND (m.nsfw = 0 OR ?)"
     params = [1 if allow_nsfw else 0]
+    match_counts = {}
     if q:
-        like = f"%{q.lower()}%"
-        where += " AND (lower(m.title) LIKE ? OR lower(m.subreddit) LIKE ?)"
-        params.extend([like, like])
+        terms = tokenize(q)
+        if terms:
+            ph = ",".join("?" for _ in terms)
+            rows = conn.execute(
+                f"SELECT meme_id, COUNT(DISTINCT term) AS c FROM index_terms WHERE term IN ({ph}) GROUP BY meme_id",
+                terms,
+            ).fetchall()
+            match_counts = {r["meme_id"]: r["c"] for r in rows}
+            if match_counts:
+                ids = ",".join("?" for _ in match_counts)
+                where += f" AND m.id IN ({ids})"
+                params.extend(match_counts.keys())
+            else:
+                like = f"%{q.lower()}%"
+                where += " AND (lower(m.title) LIKE ? OR lower(m.subreddit) LIKE ?)"
+                params.extend([like, like])
     rows = conn.execute(
         """SELECT m.*, h.meme_id IS NOT NULL AS hidden_flag
            FROM memes m LEFT JOIN hidden h ON h.meme_id = m.id
@@ -234,6 +315,8 @@ def ranked_memes(conn, sort="hot", q=None, limit=60, allow_nsfw=False, boost_the
         m["rank_score"] = hot_score(combined, age_hours) if sort != "top" else math.log10(max(combined, 1))
         if boost_themes:
             m["rank_score"] += 0.4 * len(set(m["themes"]) & set(boost_themes))
+        if match_counts.get(m["id"]):
+            m["rank_score"] += 0.1 * match_counts[m["id"]]
         sw = src_wilson.get(m["subreddit"])
         if sw and sw["voted"]:
             m["source_dankness"] = round(100 * sw["wilson"], 1)
@@ -241,6 +324,11 @@ def ranked_memes(conn, sort="hot", q=None, limit=60, allow_nsfw=False, boost_the
         else:
             m["source_dankness"] = None
         out.append(m)
+    if filter_themes:
+        wanted = set(filter_themes)
+        out = [m for m in out if wanted & set(m["themes"])]
+        for m in out:
+            m["rank_score"] += 0.5 * len(wanted & set(m["themes"]))
     if sort == "new":
         out.sort(key=lambda m: m["created_utc"], reverse=True)
     else:
@@ -343,10 +431,17 @@ class Handler(BaseHTTPRequestHandler):
             conn = get_db()
             try:
                 prefs = get_prefs(conn, voter)
-                if refresh:
-                    refresh_from_web(conn, q=q, sort=sort)
-                memes = ranked_memes(conn, sort=sort, q=q,
-                                     allow_nsfw=prefs["nsfw"], boost_themes=prefs["themes"])
+                fthemes = tuple(t for t in (qs.get("themes", [""])[0].split(",") if qs.get("themes") else []) if t in moderation.THEMES)
+                key = ("memes", sort, q, prefs["nsfw"], tuple(prefs["themes"]), fthemes)
+                memes = None if refresh else cache_get(key)
+                if memes is None:
+                    if refresh:
+                        refresh_from_web(conn, q=q, sort=sort)
+                    memes = ranked_memes(conn, sort=sort, q=q,
+                                         allow_nsfw=prefs["nsfw"], boost_themes=prefs["themes"],
+                                         filter_themes=fthemes)
+                    if not refresh:
+                        cache_set(key, memes)
             finally:
                 conn.close()
             self._send_json({"memes": memes, "prefs": prefs})
@@ -409,6 +504,7 @@ class Handler(BaseHTTPRequestHandler):
                         (voter, meme_id, dir_val),
                     )
                 conn.commit()
+                clear_cache()
                 row = conn.execute(
                     """SELECT COALESCE(SUM(CASE WHEN dir > 0 THEN 1 ELSE 0 END), 0) AS ups,
                        COALESCE(SUM(CASE WHEN dir < 0 THEN 1 ELSE 0 END), 0) AS downs
@@ -469,10 +565,43 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
 
 
+_scheduler_started = False
+
+
+def maybe_start_scheduler():
+    global _scheduler_started
+    if _scheduler_started:
+        return
+    _scheduler_started = True
+    hour = int(os.environ.get("REFRESH_HOUR", "3"))
+    min_interval = float(os.environ.get("FETCH_MIN_INTERVAL", "3600"))
+
+    def loop():
+        while True:
+            now = time.localtime()
+            target = time.mktime((now.tm_year, now.tm_mon, now.tm_mday, hour, 0, 0, 0, 0, -1))
+            if target <= time.time():
+                target += 86400
+            time.sleep(target - time.time())
+            try:
+                conn = get_db()
+                try:
+                    n = refresh_from_web(conn, force=False)
+                    print(f"scheduled refresh: {n} memes ingested")
+                finally:
+                    conn.close()
+            except Exception as exc:
+                print(f"scheduled refresh failed: {exc}")
+
+    t = threading.Thread(target=loop, daemon=True)
+    t.start()
+
+
 def main():
     port = int(os.environ.get("PORT", "8000"))
     conn = get_db()
     conn.close()
+    maybe_start_scheduler()
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     print(f"rogu running at http://127.0.0.1:{port}")
     server.serve_forever()

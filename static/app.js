@@ -1,4 +1,4 @@
-const state = { sort: "hot", q: "" };
+const state = { sort: "hot", q: "", themes: "" };
 const feed = document.getElementById("feed");
 const leaderboardEl = document.getElementById("leaderboard");
 
@@ -44,6 +44,7 @@ async function loadMemes(refresh = false) {
   feed.innerHTML = '<p class="loading">Loading memes...</p>';
   const params = new URLSearchParams({ sort: state.sort });
   if (state.q) params.set("q", state.q);
+  if (state.themes) params.set("themes", state.themes);
   if (refresh) params.set("refresh", "1");
   const data = await api("/api/memes?" + params);
   applyPrefs(data.prefs);
@@ -175,7 +176,21 @@ feed.addEventListener("click", async (e) => {
 document.getElementById("search-form").addEventListener("submit", (e) => {
   e.preventDefault();
   state.q = document.getElementById("search-input").value.trim();
+  state.themes = "";
   loadMemes();
+});
+
+document.getElementById("theme-search-btn").addEventListener("click", () => {
+  const themes = [...document.querySelectorAll(".pref-theme:checked")].map(cb => cb.value).join(",");
+  if (!themes) {
+    state.themes = "";
+    loadMemes();
+    return;
+  }
+  state.themes = themes;
+  state.q = "";
+  document.getElementById("search-input").value = "";
+  loadMemes(true);
 });
 
 document.getElementById("refresh-btn").addEventListener("click", () => loadMemes(true));
