@@ -1,0 +1,377 @@
+import json
+import math
+import os
+import secrets
+import sqlite3
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, parse_qs
+
+import moderation
+import sources
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(BASE_DIR, "static")
+DB_PATH = os.path.join(BASE_DIR, "memes.db")
+
+VOTE_WEIGHT = 20.0
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS memes (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    image TEXT NOT NULL,
+    url TEXT,
+    permalink TEXT,
+    author TEXT,
+    subreddit TEXT,
+    source_score INTEGER NOT NULL,
+    created_utc REAL NOT NULL,
+    fetched_at REAL NOT NULL,
+    nsfw INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS prefs (
+    voter TEXT PRIMARY KEY,
+    nsfw INTEGER NOT NULL DEFAULT 0,
+    themes TEXT NOT NULL DEFAULT '[]'
+);
+CREATE TABLE IF NOT EXISTS votes (
+    voter TEXT NOT NULL,
+    meme_id TEXT NOT NULL,
+    dir INTEGER NOT NULL,
+    PRIMARY KEY (voter, meme_id)
+);
+CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    meme_id TEXT NOT NULL,
+    voter TEXT,
+    reason TEXT,
+    created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS hidden (
+    meme_id TEXT PRIMARY KEY,
+    reason TEXT,
+    created_at REAL NOT NULL
+);
+"""
+
+
+def get_db():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.executescript(SCHEMA)
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(memes)").fetchall()]
+    if "nsfw" not in cols:
+        conn.execute("ALTER TABLE memes ADD COLUMN nsfw INTEGER NOT NULL DEFAULT 0")
+        conn.commit()
+    return conn
+
+
+def hot_score(score, age_hours):
+    sign = 1 if score > 0 else (-1 if score < 0 else 0)
+    magnitude = math.log10(max(abs(score), 1))
+    return sign * magnitude - age_hours / 12.5
+
+
+def wilson(ups, downs, z=1.96):
+    n = ups + downs
+    if n == 0:
+        return 0.0
+    p = ups / n
+    denom = 1 + z * z / n
+    centre = p + z * z / (2 * n)
+    margin = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return (centre - margin) / denom
+
+
+def store_meme(conn, meme):
+    conn.execute(
+        """INSERT INTO memes (id, title, image, url, permalink, author, subreddit,
+           source_score, created_utc, fetched_at, nsfw)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             source_score = excluded.source_score,
+             title = excluded.title,
+             nsfw = excluded.nsfw,
+             fetched_at = excluded.fetched_at""",
+        (
+            meme["id"], meme["title"], meme["image"], meme.get("url"),
+            meme.get("permalink"), meme.get("author"), meme.get("subreddit"),
+            meme["source_score"], meme["created_utc"], time.time(),
+            1 if meme.get("over_18") else 0,
+        ),
+    )
+    conn.commit()
+
+
+def refresh_from_web(conn, q=None, sort="hot"):
+    fetched = 0
+    for meme in sources.search_memes(q=q, sort=sort):
+        result = moderation.classify(meme)
+        if result["blocked"]:
+            conn.execute(
+                "INSERT OR IGNORE INTO hidden (meme_id, reason, created_at) VALUES (?, ?, ?)",
+                (meme["id"], result["blocked"], time.time()),
+            )
+            conn.commit()
+            continue
+        store_meme(conn, meme)
+        fetched += 1
+    return fetched
+
+
+def get_prefs(conn, voter):
+    row = conn.execute("SELECT nsfw, themes FROM prefs WHERE voter = ?", (voter,)).fetchone()
+    if not row:
+        return {"nsfw": False, "themes": []}
+    try:
+        themes = json.loads(row["themes"])
+    except Exception:
+        themes = []
+    return {"nsfw": bool(row["nsfw"]), "themes": themes}
+
+
+def set_prefs(conn, voter, nsfw, themes):
+    valid = [t for t in themes if t in moderation.THEMES]
+    conn.execute(
+        """INSERT INTO prefs (voter, nsfw, themes) VALUES (?, ?, ?)
+           ON CONFLICT(voter) DO UPDATE SET nsfw = excluded.nsfw, themes = excluded.themes""",
+        (voter, 1 if nsfw else 0, json.dumps(valid)),
+    )
+    conn.commit()
+
+
+def ranked_memes(conn, sort="hot", q=None, limit=60, allow_nsfw=False, boost_themes=()):
+    now = time.time()
+    where = "WHERE h.meme_id IS NULL AND (m.nsfw = 0 OR ?)"
+    params = [1 if allow_nsfw else 0]
+    if q:
+        like = f"%{q.lower()}%"
+        where += " AND (lower(m.title) LIKE ? OR lower(m.subreddit) LIKE ?)"
+        params.extend([like, like])
+    rows = conn.execute(
+        """SELECT m.*, h.meme_id IS NOT NULL AS hidden_flag
+           FROM memes m LEFT JOIN hidden h ON h.meme_id = m.id
+           """ + where,
+        params,
+    ).fetchall()
+    out = []
+    for row in rows:
+        m = dict(row)
+        votes = conn.execute(
+            "SELECT COALESCE(SUM(CASE WHEN dir > 0 THEN 1 ELSE 0 END), 0) AS ups,"
+            " COALESCE(SUM(CASE WHEN dir < 0 THEN 1 ELSE 0 END), 0) AS downs,"
+            " COALESCE(SUM(dir), 0) AS delta FROM votes WHERE meme_id = ?",
+            (m["id"],),
+        ).fetchone()
+        ups, downs, delta = votes["ups"], votes["downs"], votes["delta"]
+        age_hours = max((now - m["created_utc"]) / 3600.0, 0.0)
+        combined = m["source_score"] + VOTE_WEIGHT * delta
+        m["community_ups"] = ups
+        m["community_downs"] = downs
+        m["display_score"] = combined
+        m["dankness"] = round(100 * wilson(ups, downs), 1) if ups or downs else None
+        m["themes"] = moderation.tag_themes(m["title"])
+        m["rank_score"] = hot_score(combined, age_hours) if sort != "top" else math.log10(max(combined, 1))
+        if boost_themes:
+            m["rank_score"] += 0.4 * len(set(m["themes"]) & set(boost_themes))
+        out.append(m)
+    if sort == "new":
+        out.sort(key=lambda m: m["created_utc"], reverse=True)
+    else:
+        out.sort(key=lambda m: m["rank_score"], reverse=True)
+    return out[:limit]
+
+
+def community_leaderboard(conn, limit=20):
+    rows = conn.execute(
+        """SELECT meme_id, SUM(CASE WHEN dir > 0 THEN 1 ELSE 0 END) AS ups,
+          SUM(CASE WHEN dir < 0 THEN 1 ELSE 0 END) AS downs, SUM(dir) AS delta
+          FROM votes GROUP BY meme_id HAVING ups + downs > 0
+          ORDER BY delta DESC, ups DESC LIMIT ?""",
+        (limit,),
+    ).fetchall()
+    board = []
+    for r in rows:
+        meme = conn.execute("SELECT * FROM memes WHERE id = ?", (r["meme_id"],)).fetchone()
+        if not meme:
+            continue
+        m = dict(meme)
+        m["meme_id"] = r["meme_id"]
+        m["community_ups"] = r["ups"]
+        m["community_downs"] = r["downs"]
+        m["dankness"] = round(100 * wilson(r["ups"], r["downs"]), 1)
+        board.append(m)
+    board.sort(key=lambda m: m["dankness"], reverse=True)
+    return board
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "rogu/1.0"
+
+    def log_message(self, *args):
+        pass
+
+    def _send_json(self, obj, status=200, extra_headers=None):
+        body = json.dumps(obj).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        for k, v in (extra_headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_file(self, path):
+        try:
+            with open(path, "rb") as f:
+                body = f.read()
+        except OSError:
+            self.send_error(404)
+            return
+        ctype = "text/html" if path.endswith(".html") else (
+            "text/css" if path.endswith(".css") else
+            "application/javascript" if path.endswith(".js") else "application/octet-stream")
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _voter_id(self):
+        cookie = self.headers.get("Cookie", "")
+        for part in cookie.split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "voter_id":
+                return v, None
+        new_id = secrets.token_hex(16)
+        return new_id, new_id
+
+    def _read_body(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        raw = self.rfile.read(length) if length else b"{}"
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except Exception:
+            return {}
+
+    def do_GET(self):
+        parsed = urlparse(self.path)
+        path = parsed.path
+        qs = parse_qs(parsed.query)
+        if path == "/" or path == "/index.html":
+            self._send_file(os.path.join(STATIC_DIR, "index.html"))
+            return
+        if path.startswith("/static/"):
+            rel = path[len("/static/"):]
+            safe = os.path.normpath(rel).lstrip("/\\")
+            if safe.startswith(".."):
+                self.send_error(403)
+                return
+            self._send_file(os.path.join(STATIC_DIR, safe))
+            return
+        if path == "/api/memes":
+            sort = qs.get("sort", ["hot"])[0]
+            q = qs.get("q", [None])[0] or None
+            refresh = qs.get("refresh", ["0"])[0] == "1"
+            voter, _ = self._voter_id()
+            conn = get_db()
+            try:
+                prefs = get_prefs(conn, voter)
+                if refresh:
+                    refresh_from_web(conn, q=q, sort=sort)
+                memes = ranked_memes(conn, sort=sort, q=q,
+                                     allow_nsfw=prefs["nsfw"], boost_themes=prefs["themes"])
+            finally:
+                conn.close()
+            self._send_json({"memes": memes, "prefs": prefs})
+            return
+        if path == "/api/prefs":
+            voter, _ = self._voter_id()
+            conn = get_db()
+            try:
+                self._send_json({"prefs": get_prefs(conn, voter)})
+            finally:
+                conn.close()
+            return
+        if path == "/api/leaderboard":
+            conn = get_db()
+            try:
+                self._send_json({"leaderboard": community_leaderboard(conn)})
+            finally:
+                conn.close()
+            return
+        self.send_error(404)
+
+    def do_POST(self):
+        parsed = urlparse(self.path)
+        voter, new_voter = self._voter_id()
+        headers = {"Set-Cookie": f"voter_id={new_voter}; Path=/; HttpOnly; SameSite=Lax"} if new_voter else {}
+        body = self._read_body()
+        conn = get_db()
+        try:
+            if parsed.path == "/api/vote":
+                meme_id = body.get("meme_id")
+                dir_val = int(body.get("dir", 0))
+                if dir_val not in (-1, 0, 1) or not meme_id:
+                    self._send_json({"error": "invalid vote"}, 400, headers)
+                    return
+                exists = conn.execute("SELECT 1 FROM memes WHERE id = ?", (meme_id,)).fetchone()
+                if not exists:
+                    self._send_json({"error": "unknown meme"}, 404, headers)
+                    return
+                if dir_val == 0:
+                    conn.execute("DELETE FROM votes WHERE voter = ? AND meme_id = ?", (voter, meme_id))
+                else:
+                    conn.execute(
+                        """INSERT INTO votes (voter, meme_id, dir) VALUES (?, ?, ?)
+                           ON CONFLICT(voter, meme_id) DO UPDATE SET dir = excluded.dir""",
+                        (voter, meme_id, dir_val),
+                    )
+                conn.commit()
+                row = conn.execute(
+                    """SELECT COALESCE(SUM(CASE WHEN dir > 0 THEN 1 ELSE 0 END), 0) AS ups,
+                       COALESCE(SUM(CASE WHEN dir < 0 THEN 1 ELSE 0 END), 0) AS downs
+                       FROM votes WHERE meme_id = ?""",
+                    (meme_id,),
+                ).fetchone()
+                self._send_json({"meme_id": meme_id, "ups": row["ups"], "downs": row["downs"]}, 200, headers)
+                return
+            if parsed.path == "/api/prefs":
+                nsfw = bool(body.get("nsfw"))
+                themes = body.get("themes") or []
+                if not isinstance(themes, list):
+                    self._send_json({"error": "themes must be a list"}, 400, headers)
+                    return
+                set_prefs(conn, voter, nsfw, [str(t) for t in themes])
+                self._send_json({"prefs": get_prefs(conn, voter)}, 200, headers)
+                return
+            if parsed.path == "/api/report":
+                meme_id = body.get("meme_id")
+                reason = (body.get("reason") or "user_report")[:200]
+                if not meme_id:
+                    self._send_json({"error": "meme_id required"}, 400, headers)
+                    return
+                conn.execute(
+                    "INSERT INTO reports (meme_id, voter, reason, created_at) VALUES (?, ?, ?, ?)",
+                    (meme_id, voter, reason, time.time()),
+                )
+                conn.commit()
+                self._send_json({"ok": True}, 200, headers)
+                return
+            self.send_error(404)
+        finally:
+            conn.close()
+
+
+def main():
+    port = int(os.environ.get("PORT", "8000"))
+    conn = get_db()
+    conn.close()
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    print(f"rogu running at http://127.0.0.1:{port}")
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
