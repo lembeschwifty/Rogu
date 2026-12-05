@@ -52,6 +52,8 @@ def application(environ, start_response):
 
     if path in ("/", "/index.html"):
         return _file_response(start_response, os.path.join(STATIC_DIR, "index.html"))
+    if path == "/about.html":
+        return _file_response(start_response, os.path.join(STATIC_DIR, "about.html"))
     if path.startswith("/static/"):
         rel = os.path.normpath(path[len("/static/"):]).lstrip("/\\")
         if rel.startswith(".."):

@@ -403,7 +403,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         ctype = "text/html" if path.endswith(".html") else (
             "text/css" if path.endswith(".css") else
-            "application/javascript" if path.endswith(".js") else "application/octet-stream")
+            "application/javascript" if path.endswith(".js") else
+            "image/png" if path.endswith(".png") else "application/octet-stream")
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
@@ -433,6 +434,9 @@ class Handler(BaseHTTPRequestHandler):
         qs = parse_qs(parsed.query)
         if path == "/" or path == "/index.html":
             self._send_file(os.path.join(STATIC_DIR, "index.html"))
+            return
+        if path == "/about.html":
+            self._send_file(os.path.join(STATIC_DIR, "about.html"))
             return
         if path.startswith("/static/"):
             rel = path[len("/static/"):]

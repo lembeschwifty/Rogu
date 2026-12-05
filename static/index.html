@@ -3,13 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>rogu</title>
+<title>Rogu</title>
+<link rel="icon" type="image/png" href="/static/favicon.png">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header>
-  <h1>rogu</h1>
-  <p class="tagline">Search the internet. Vote. Curate the dankest.</p>
+  <div class="brand">
+    <img src="/static/rogu.png" alt="Rogu" class="brand-img">
+    <div>
+      <h1>Rogu</h1>
+      <p class="tagline">I am Rogu. You are welcome. Search the internet. Vote. Curate the dankest.</p>
+    </div>
+  </div>
+  <nav id="main-menu">
+    <a href="/" class="active">Home</a>
+    <a href="/about.html">What is Rogu?</a>
+  </nav>
   <form id="search-form">
     <input id="search-input" type="search" placeholder="Search memes..." autocomplete="off">
     <button type="submit">Search</button>
