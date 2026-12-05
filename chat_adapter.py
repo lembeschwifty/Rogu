@@ -23,7 +23,7 @@ PERSONA_LINES = [
     "I have seen a thousand memes across a thousand dimensions. This one reigns supreme.",
 ]
 
-COMMANDS = ("/rogu", "/hoedown")
+COMMANDS = ("/rogu", "/hoedown", "/goodmorningusa", "/raiderdave")
 
 
 def query_rogu(q="", sort="hot", refresh=False):

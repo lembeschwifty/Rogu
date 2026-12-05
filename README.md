@@ -59,12 +59,13 @@ python3 chat_adapter.py   # adapter on :8001
 
 | Platform | Setup |
 |---|---|
-| **Slack** | Create a Slack app → enable **Slash Commands** (`/rogu`, alias `/hoedown`) and/or **Event Subscriptions** (`app_mention`) → set the Request URL to `https://<host>/slack` → set `SLACK_VERIFICATION_TOKEN` to the app's Verification Token. |
+| **Slack** | Create a Slack app → enable **Slash Commands** (`/rogu`, plus aliases `/hoedown`, `/goodmorningusa`, `/raiderdave`) and/or **Event Subscriptions** (`app_mention`) → set the Request URL to `https://<host>/slack` → set `SLACK_VERIFICATION_TOKEN` to the app's Verification Token. |
 | **Google Chat** | Google Cloud Console → enable **Google Chat API** → app *Configuration* → set the Functionality URL to `https://<host>/googlechat`, enable slash commands and/or "app responds to messages" → set `GOOGLE_CHAT_BEARER_TOKEN` to a token you also configure as the app's verification (or use the OAuth bearer token flow) → publish to your Workspace domain. |
 | **Discord** | Developer Portal → create app → add a bot → Interactions Endpoint URL `https://<host>/discord` (register a `/rogu` slash command). The adapter pattern is identical: verify the signature header, parse the message text, reply with the meme. |
 | **Microsoft Teams** | Azure Bot / Teams app manifest with a messaging endpoint pointing at the adapter; same request/response pattern as Google Chat. |
 
-In chat, just say: `@rogu rick and morty` or `/rogu dark tech` (alias: `/hoedown`).
+In chat, just say: `@rogu rick and morty`, or use a slash command — `/rogu dark tech`,
+`/hoedown`, `/goodmorningusa`, `/raiderdave` (all American Dad! catchphrases).
 The reply includes the meme image, score, and a link back to rogu to vote.
 
 ### Bot profile picture
