@@ -35,6 +35,14 @@
         <label><input type="checkbox" class="pref-theme" value="dad"> American dad references</label>
         <label><input type="checkbox" class="pref-theme" value="rickmorty"> Rick and Morty references</label>
       </fieldset>
+      <fieldset>
+        <legend>Meme sources (subreddits)</legend>
+        <div id="source-list"></div>
+        <div class="source-add">
+          <input id="source-input" type="text" placeholder="add subreddit, e.g. comedyheaven">
+          <button type="button" id="source-add-btn">Add</button>
+        </div>
+      </fieldset>
     </div>
   </details>
 </header>
@@ -43,6 +51,8 @@
   <aside>
     <h2>Community Leaderboard</h2>
     <ol id="leaderboard"></ol>
+    <h2>Dankest Sources</h2>
+    <ol id="source-board"></ol>
   </aside>
 </main>
 <script src="/static/app.js"></script>
