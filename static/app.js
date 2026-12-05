@@ -245,6 +245,7 @@ document.getElementById("sort-tabs").addEventListener("click", (e) => {
   applyPrefs(data.prefs);
   const p = await api("/api/progress");
   if (p.active) startProgressPolling();
+  loadRefreshStatus();
 })();
 loadMemes();
 loadLeaderboard();

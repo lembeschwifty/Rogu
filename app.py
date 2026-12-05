@@ -77,6 +77,10 @@ CREATE TABLE IF NOT EXISTS index_terms (
     meme_id TEXT NOT NULL,
     PRIMARY KEY (term, meme_id)
 );
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 CACHE_TTL = float(os.environ.get("CACHE_TTL", "60"))
@@ -89,7 +93,18 @@ _progress_lock = threading.Lock()
 
 def progress_snapshot():
     with _progress_lock:
-        return dict(_progress)
+        snap = dict(_progress)
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT value FROM meta WHERE key = 'last_refresh'").fetchone()
+        snap["last_refresh"] = float(row["value"]) if row else None
+        row = conn.execute("SELECT value FROM meta WHERE key = 'last_ingested'").fetchone()
+        snap["last_ingested"] = int(row["value"]) if row else 0
+    finally:
+        conn.close()
+    snap["scheduler_running"] = _scheduler_started
+    snap["refresh_hour"] = int(os.environ.get("REFRESH_HOUR", "3"))
+    return snap
 
 
 def progress_set(**kw):
@@ -214,6 +229,9 @@ def refresh_from_web(conn, q=None, sort="hot", force=True):
             progress_set(done=i + 1)
     finally:
         progress_set(active=False, label="")
+    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_refresh', ?)", (str(time.time()),))
+    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_ingested', ?)", (str(fetched),))
+    conn.commit()
     clear_cache()
     return fetched
 
