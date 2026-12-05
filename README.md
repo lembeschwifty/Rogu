@@ -43,6 +43,9 @@ Open http://127.0.0.1:8000, click **Refresh** to pull live memes from Reddit
 The server binds to `127.0.0.1` only. Data lives in a local SQLite file
 (`memes.db`).
 
+**Hosting:** local dev uses `app.py`; on cPanel/Passenger or other WSGI hosts use
+`wsgi.py` — see [docs/cpanel.md](docs/cpanel.md) for exact cPanel steps.
+
 ## Chat platform bots
 
 `chat_adapter.py` turns rogu into a chat bot. The adapter receives messages from
