@@ -181,6 +181,20 @@ function startProgressPolling() {
   progressTimer = setInterval(pollProgress, 500);
 }
 
+async function loadRefreshStatus() {
+  try {
+    const p = await api("/api/progress");
+    const el = document.getElementById("refresh-status");
+    const parts = [`daily search ${p.scheduler_running ? "scheduled" : "off"} at ${String(p.refresh_hour).padStart(2, "0")}:00`];
+    if (p.last_refresh) {
+      parts.push(`last search ${new Date(p.last_refresh * 1000).toLocaleString()} (${p.last_ingested} new memes)`);
+    } else {
+      parts.push("no search run yet");
+    }
+    el.textContent = parts.join(" · ");
+  } catch (e) { /* status line is optional */ }
+}
+
 async function loadLeaderboard() {
   const data = await api("/api/leaderboard");
   leaderboardEl.innerHTML = "";
