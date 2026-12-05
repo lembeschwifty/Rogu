@@ -54,6 +54,9 @@ async function loadMemes(refresh = false) {
     return;
   }
   data.memes.forEach((m, i) => feed.appendChild(memeCard(m, i + 1)));
+  if (!data.memes.length && !state.q && !state.themes && !refresh) {
+    loadMemes(true);
+  }
 }
 
 function applyPrefs(prefs) {
@@ -242,6 +245,7 @@ document.getElementById("sort-tabs").addEventListener("click", (e) => {
   applyPrefs(data.prefs);
   const p = await api("/api/progress");
   if (p.active) startProgressPolling();
+  loadRefreshStatus();
 })();
 loadMemes();
 loadLeaderboard();

@@ -36,6 +36,7 @@ h1 { margin: 0; font-size: 1.5rem; }
 main.page { display: block; max-width: 760px; }
 .about-img { float: right; width: 140px; border-radius: 12px; margin: 0 0 10px 14px; border: 1px solid var(--border); }
 .about-card p { line-height: 1.5; color: var(--text); }
+#refresh-status { color: var(--muted); font-size: 0.75rem; margin-top: 6px; }
 #search-form { display: flex; gap: 8px; flex-wrap: wrap; }
 #search-input {
   flex: 1;

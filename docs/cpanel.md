@@ -49,6 +49,20 @@ works:
   `SetEnv ROGU_API_URL https://rogu.example.com`
 - Restart the app, then check `https://<domain>/api/sources` for JSON.
 
+## Daily search: scheduler + cron fallback
+
+rogu's built-in scheduler runs a refresh once ~15 s after the app starts and
+then daily at `REFRESH_HOUR` (default 03:00 server time). The header shows
+"daily search scheduled at HH:00 · last search <time> (N new memes)".
+
+If Passenger kills the idle process, the in-process scheduler can't fire — so
+also add a **cron job** (cPanel → *Cron Jobs*) that hits the refresh endpoint
+daily at your off-peak hour:
+
+```
+0 3 * * * curl -s "https://rogu.example.com/api/memes?sort=hot&refresh=1" > /dev/null
+```
+
 ## Notes
 
 - `app.py` (the standalone server) is for local use; on cPanel Passenger serves
