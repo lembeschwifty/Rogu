@@ -303,7 +303,7 @@ def source_leaderboard(conn):
     return board
 
 
-def ranked_memes(conn, sort="hot", q=None, limit=60, allow_nsfw=False, boost_themes=(), filter_themes=()):
+def ranked_memes(conn, sort="hot", q=None, limit=60, offset=0, allow_nsfw=False, boost_themes=(), filter_themes=()):
     now = time.time()
     src_wilson = source_dankness_map(conn)
     where = "WHERE h.meme_id IS NULL AND (m.nsfw = 0 OR ?)"
@@ -370,7 +370,7 @@ def ranked_memes(conn, sort="hot", q=None, limit=60, allow_nsfw=False, boost_the
         out.sort(key=lambda m: m["created_utc"], reverse=True)
     else:
         out.sort(key=lambda m: m["rank_score"], reverse=True)
-    return out[:limit]
+    return out[offset:offset + limit]
 
 
 def community_leaderboard(conn, limit=20):
@@ -473,17 +473,19 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 prefs = get_prefs(conn, voter)
                 fthemes = tuple(t for t in (qs.get("themes", [""])[0].split(",") if qs.get("themes") else []) if t in moderation.THEMES)
-                key = ("memes", sort, q, prefs["nsfw"], tuple(prefs["themes"]), fthemes)
+                offset = int(qs.get("offset", ["0"])[0] or 0)
+                limit = min(max(int(qs.get("limit", ["60"])[0] or 60), 1), 100)
+                key = ("memes", sort, q, offset, limit, prefs["nsfw"], tuple(prefs["themes"]), fthemes)
                 memes = None if refresh else cache_get(key)
                 if memes is None:
                     if refresh:
                         refresh_from_web(conn, q=q, sort=sort)
-                    memes = ranked_memes(conn, sort=sort, q=q,
+                    memes = ranked_memes(conn, sort=sort, q=q, offset=offset, limit=limit,
                                          allow_nsfw=prefs["nsfw"], boost_themes=prefs["themes"],
                                          filter_themes=fthemes)
-                    if not refresh and not memes and not q and not fthemes:
+                    if not refresh and not memes and not q and not fthemes and offset == 0:
                         refresh_from_web(conn, q=q, sort=sort, force=True)
-                        memes = ranked_memes(conn, sort=sort, q=q,
+                        memes = ranked_memes(conn, sort=sort, q=q, offset=offset, limit=limit,
                                              allow_nsfw=prefs["nsfw"], boost_themes=prefs["themes"],
                                              filter_themes=fthemes)
                     if not refresh:

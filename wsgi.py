@@ -77,12 +77,17 @@ def application(environ, start_response):
             refresh = qs.get("refresh", ["0"])[0] == "1"
             prefs = rogu.get_prefs(conn, voter)
             fthemes = tuple(t for t in (qs.get("themes", [""])[0].split(",") if qs.get("themes") else []) if t in rogu.moderation.THEMES)
-            key = ("memes", sort, q, prefs["nsfw"], tuple(prefs["themes"]), fthemes)
+            offset = int(qs.get("offset", ["0"])[0] or 0)
+            limit = min(max(int(qs.get("limit", ["60"])[0] or 60), 1), 100)
+            key = ("memes", sort, q, offset, limit, prefs["nsfw"], tuple(prefs["themes"]), fthemes)
             memes = None if refresh else rogu.cache_get(key)
             if memes is None:
                 if refresh:
                     rogu.refresh_from_web(conn, q=q, sort=sort)
-                memes = rogu.ranked_memes(conn, sort=sort, q=q, allow_nsfw=prefs["nsfw"], boost_themes=prefs["themes"], filter_themes=fthemes)
+                memes = rogu.ranked_memes(conn, sort=sort, q=q, offset=offset, limit=limit, allow_nsfw=prefs["nsfw"], boost_themes=prefs["themes"], filter_themes=fthemes)
+                if not refresh and not memes and not q and not fthemes and offset == 0:
+                    rogu.refresh_from_web(conn, q=q, sort=sort, force=True)
+                    memes = rogu.ranked_memes(conn, sort=sort, q=q, offset=offset, limit=limit, allow_nsfw=prefs["nsfw"], boost_themes=prefs["themes"], filter_themes=fthemes)
                 if not refresh:
                     rogu.cache_set(key, memes)
             return _json_response(start_response, {"memes": memes, "prefs": prefs})
