@@ -11,8 +11,13 @@ users up/down-vote to curate the best selection.
 ## What it does
 
 - **Searches the internet for memes** — pulls posts from public Reddit meme
-  communities (r/memes, r/dankmemes, r/meme, r/PrequelMemes, r/wholesomememes)
-  via their public JSON endpoints.
+  communities via their public JSON endpoints. The default source list covers
+  r/memes, r/dankmemes, r/PrequelMemes, r/comedyheaven, r/terriblefacebookmemes,
+  r/okbuddyretard and more — and **you can configure sources**: add any subreddit,
+  or disable/remove existing ones, in the Preferences panel.
+- **Dankest Sources board** — likes/dislikes don't just rank memes, they rank the
+  sources themselves: each subreddit gets a Wilson-score dankness rating, and
+  high-dankness sources give their memes a small ranking boost.
 - **Ranking system** — Hot (time-decayed score), Top (all-time), New, plus a
   **Community Leaderboard** rated with a Wilson-score "dankness" percentage.
 - **Community curation** — one vote per browser (cookie-based), changeable,
@@ -37,6 +42,9 @@ Open http://127.0.0.1:8000, click **Refresh** to pull live memes from Reddit
 
 The server binds to `127.0.0.1` only. Data lives in a local SQLite file
 (`memes.db`).
+
+**Hosting:** local dev uses `app.py`; on cPanel/Passenger or other WSGI hosts use
+`wsgi.py` — see [docs/cpanel.md](docs/cpanel.md) for exact cPanel steps.
 
 ## Chat platform bots
 
@@ -64,9 +72,20 @@ python3 chat_adapter.py   # adapter on :8001
 | **Discord** | Developer Portal → create app → add a bot → Interactions Endpoint URL `https://<host>/discord` (register a `/rogu` slash command). The adapter pattern is identical: verify the signature header, parse the message text, reply with the meme. |
 | **Microsoft Teams** | Azure Bot / Teams app manifest with a messaging endpoint pointing at the adapter; same request/response pattern as Google Chat. |
 
-In chat, just say: `@rogu rick and morty`, or use a slash command — `/rogu dark tech`,
-`/hoedown`, `/goodmorningusa`, `/raiderdave` (all American Dad! catchphrases).
-The reply includes the meme image, score, and a link back to rogu to vote.
+### Chat commands
+
+All commands are American Dad! catchphrases and take an optional search query.
+Mention the bot in any space (`@rogu <query>`) or use a slash command:
+
+| Command | Catchphrase origin | Example |
+|---|---|---|
+| `/rogu <query>` | Rogu's name-as-exclamation | `/rogu rick and morty` |
+| `/hoedown <query>` | "Rogu Hoedown" song | `/hoedown dad joke` |
+| `/goodmorningusa <query>` | Stan's theme song "Good Morning, USA!" | `/goodmorningusa dark tech` |
+| `/raiderdave <query>` | Roger's persona battle cry "RAIDER DAVE!" | `/raiderdave funeral` |
+
+No query returns the current dankest meme. The reply includes the meme image,
+score, dankness, and a link back to rogu to like/dislike it.
 
 ### Bot profile picture
 
@@ -84,6 +103,8 @@ Set it as the app icon/avatar on each platform:
 
 - `GET /api/memes?sort=hot|top|new&q=...&refresh=1` — ranked memes (+ current prefs).
 - `GET /api/leaderboard` — community-curated top memes.
+- `GET /api/sources` — configured meme sources; `POST /api/sources` — `{"action": "add"|"toggle"|"remove", ...}`.
+- `GET /api/source-board` — per-source dankness leaderboard from votes.
 - `GET/POST /api/prefs` — `{"nsfw": bool, "themes": ["dark","tech","dad","rickmorty"]}`.
 - `POST /api/vote` — `{"meme_id": "...", "dir": 1|-1|0}`.
 - `POST /api/report` — `{"meme_id": "...", "reason": "..."}`.
