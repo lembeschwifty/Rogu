@@ -32,10 +32,29 @@ cPanel runs Python apps through Passenger, which expects a WSGI entry point —
    as its own Passenger app on a subdomain and point the chat platform's
    webhook/URL at `https://chat.example.com/slack` or `/googlechat`.
 
+## "Phusion Passenger" (generic) instead of "Setup Python App"
+
+Some hosts only show a generic **Phusion Passenger** app with just *Application
+root* and *Startup file* — no Python version or entry point fields. That still
+works:
+
+- **Application root:** `/home/<user>/rogu`
+- **Startup file:** `passenger_wsgi.py` (shim included in this repo; it just
+  re-exports `application` from `wsgi.py`). If the UI insists on `wsgi.py`,
+  that works too — the default entry point `application` exists there as well.
+- Passenger picks the system Python 3; rogu needs 3.8+, which any current
+  host provides. No pip packages to install.
+- Environment variables (adapter app): add them via the app panel's env-var
+  fields if present, otherwise put them in an `.htaccess` in the app root:
+  `SetEnv ROGU_API_URL https://rogu.example.com`
+- Restart the app, then check `https://<domain>/api/sources` for JSON.
+
 ## Notes
 
 - `app.py` (the standalone server) is for local use; on cPanel Passenger serves
   `wsgi.py` directly, so don't run `app.py` there.
 - SQLite (`memes.db`) lives in the app root and persists across restarts.
-- If Passenger shows "Errno 13" or similar, check that the app root is writable
-  and that the startup file name matches exactly.
+- If Passenger shows an error page, read the app's **error log** in the same
+  panel. Usual causes: wrong startup-file name, non-writable app root
+  (fix: File Manager → app folder → Permissions 755), or a Python syntax error
+  (test locally first with `python3 -c "import wsgi"`).
