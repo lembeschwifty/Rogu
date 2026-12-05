@@ -4,7 +4,15 @@ import os
 import secrets
 import sqlite3
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+try:
+    from http.server import ThreadingHTTPServer
+except ImportError:
+    from socketserver import ThreadingMixIn
+
+    class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
+        daemon_threads = True
 from urllib.parse import urlparse, parse_qs
 
 import moderation
@@ -53,6 +61,14 @@ CREATE TABLE IF NOT EXISTS hidden (
     reason TEXT,
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS sources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL DEFAULT 'subreddit',
+    value TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at REAL NOT NULL,
+    UNIQUE(kind, value)
+);
 """
 
 
@@ -64,7 +80,24 @@ def get_db():
     if "nsfw" not in cols:
         conn.execute("ALTER TABLE memes ADD COLUMN nsfw INTEGER NOT NULL DEFAULT 0")
         conn.commit()
+    ensure_default_sources(conn)
     return conn
+
+
+def ensure_default_sources(conn):
+    n = conn.execute("SELECT COUNT(*) AS c FROM sources").fetchone()["c"]
+    if n == 0:
+        for sub in sources.DEFAULT_SUBREDDITS:
+            conn.execute(
+                "INSERT OR IGNORE INTO sources (kind, value, enabled, created_at) VALUES ('subreddit', ?, 1, ?)",
+                (sub, time.time()),
+            )
+        conn.commit()
+
+
+def enabled_subreddits(conn):
+    rows = conn.execute("SELECT value FROM sources WHERE enabled = 1 AND kind = 'subreddit'").fetchall()
+    return [r["value"] for r in rows]
 
 
 def hot_score(score, age_hours):
@@ -106,7 +139,7 @@ def store_meme(conn, meme):
 
 def refresh_from_web(conn, q=None, sort="hot"):
     fetched = 0
-    for meme in sources.search_memes(q=q, sort=sort):
+    for meme in sources.search_memes(q=q, sort=sort, subreddits=enabled_subreddits(conn)):
         result = moderation.classify(meme)
         if result["blocked"]:
             conn.execute(
@@ -141,8 +174,42 @@ def set_prefs(conn, voter, nsfw, themes):
     conn.commit()
 
 
+def source_dankness_map(conn):
+    rows = conn.execute(
+        """SELECT m.subreddit AS src,
+           COALESCE(SUM(CASE WHEN v.dir > 0 THEN 1 ELSE 0 END), 0) AS ups,
+           COALESCE(SUM(CASE WHEN v.dir < 0 THEN 1 ELSE 0 END), 0) AS downs
+           FROM memes m LEFT JOIN votes v ON v.meme_id = m.id
+           GROUP BY m.subreddit""",
+    ).fetchall()
+    return {r["src"]: {"wilson": wilson(r["ups"], r["downs"]), "voted": (r["ups"] + r["downs"]) > 0} for r in rows}
+
+
+def source_leaderboard(conn):
+    rows = conn.execute(
+        """SELECT m.subreddit AS src,
+           COUNT(DISTINCT m.id) AS memes,
+           COALESCE(SUM(CASE WHEN v.dir > 0 THEN 1 ELSE 0 END), 0) AS ups,
+           COALESCE(SUM(CASE WHEN v.dir < 0 THEN 1 ELSE 0 END), 0) AS downs
+           FROM memes m LEFT JOIN votes v ON v.meme_id = m.id
+           GROUP BY m.subreddit""",
+    ).fetchall()
+    board = []
+    for r in rows:
+        board.append({
+            "source": r["src"],
+            "memes": r["memes"],
+            "ups": r["ups"],
+            "downs": r["downs"],
+            "dankness": round(100 * wilson(r["ups"], r["downs"]), 1),
+        })
+    board.sort(key=lambda b: (b["ups"] + b["downs"] > 0, b["dankness"]), reverse=True)
+    return board
+
+
 def ranked_memes(conn, sort="hot", q=None, limit=60, allow_nsfw=False, boost_themes=()):
     now = time.time()
+    src_wilson = source_dankness_map(conn)
     where = "WHERE h.meme_id IS NULL AND (m.nsfw = 0 OR ?)"
     params = [1 if allow_nsfw else 0]
     if q:
@@ -175,6 +242,12 @@ def ranked_memes(conn, sort="hot", q=None, limit=60, allow_nsfw=False, boost_the
         m["rank_score"] = hot_score(combined, age_hours) if sort != "top" else math.log10(max(combined, 1))
         if boost_themes:
             m["rank_score"] += 0.4 * len(set(m["themes"]) & set(boost_themes))
+        sw = src_wilson.get(m["subreddit"])
+        if sw and sw["voted"]:
+            m["source_dankness"] = round(100 * sw["wilson"], 1)
+            m["rank_score"] += 0.3 * (sw["wilson"] - 0.5)
+        else:
+            m["source_dankness"] = None
         out.append(m)
     if sort == "new":
         out.sort(key=lambda m: m["created_utc"], reverse=True)
@@ -294,6 +367,21 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 conn.close()
             return
+        if path == "/api/sources":
+            conn = get_db()
+            try:
+                rows = conn.execute("SELECT id, kind, value, enabled FROM sources ORDER BY enabled DESC, value").fetchall()
+                self._send_json({"sources": [dict(r) for r in rows]})
+            finally:
+                conn.close()
+            return
+        if path == "/api/source-board":
+            conn = get_db()
+            try:
+                self._send_json({"sources": source_leaderboard(conn)})
+            finally:
+                conn.close()
+            return
         if path == "/api/leaderboard":
             conn = get_db()
             try:
@@ -345,6 +433,31 @@ class Handler(BaseHTTPRequestHandler):
                     return
                 set_prefs(conn, voter, nsfw, [str(t) for t in themes])
                 self._send_json({"prefs": get_prefs(conn, voter)}, 200, headers)
+                return
+            if parsed.path == "/api/sources":
+                import re as _re
+                action = body.get("action")
+                if action == "add":
+                    value = str(body.get("value", "")).strip().lstrip("r/")
+                    if not _re.fullmatch(r"[A-Za-z0-9_]{2,21}", value):
+                        self._send_json({"error": "invalid subreddit name"}, 400, headers)
+                        return
+                    conn.execute(
+                        "INSERT OR IGNORE INTO sources (kind, value, enabled, created_at) VALUES ('subreddit', ?, 1, ?)",
+                        (value, time.time()),
+                    )
+                    conn.commit()
+                elif action == "toggle":
+                    conn.execute("UPDATE sources SET enabled = ? WHERE id = ?", (1 if body.get("enabled") else 0, int(body.get("id", 0))))
+                    conn.commit()
+                elif action == "remove":
+                    conn.execute("DELETE FROM sources WHERE id = ?", (int(body.get("id", 0)),))
+                    conn.commit()
+                else:
+                    self._send_json({"error": "unknown action"}, 400, headers)
+                    return
+                rows = conn.execute("SELECT id, kind, value, enabled FROM sources ORDER BY enabled DESC, value").fetchall()
+                self._send_json({"sources": [dict(r) for r in rows]}, 200, headers)
                 return
             if parsed.path == "/api/report":
                 meme_id = body.get("meme_id")

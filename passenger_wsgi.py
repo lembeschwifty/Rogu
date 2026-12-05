@@ -1,10 +1,10 @@
 import sys
 
-if sys.version_info < (3, 8):
+if sys.version_info < (3, 6):
     raise RuntimeError(
-        "rogu requires Python 3.8+, but Passenger is running Python %s. "
+        "rogu requires Python 3.6+, but Passenger is running Python %s. "
         "Use cPanel's 'Setup Python App' (search 'python' in the cPanel search bar) "
-        "and select Python 3.12, or ask your host to enable the CloudLinux Python selector."
+        "and select the newest Python 3 available."
         % sys.version.split()[0]
     )
 
