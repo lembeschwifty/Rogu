@@ -1,0 +1,4 @@
+memes.db
+memes.db-journal
+__pycache__/
+*.pyc
