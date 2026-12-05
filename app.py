@@ -463,6 +463,11 @@ class Handler(BaseHTTPRequestHandler):
                     memes = ranked_memes(conn, sort=sort, q=q,
                                          allow_nsfw=prefs["nsfw"], boost_themes=prefs["themes"],
                                          filter_themes=fthemes)
+                    if not refresh and not memes and not q and not fthemes:
+                        refresh_from_web(conn, q=q, sort=sort, force=True)
+                        memes = ranked_memes(conn, sort=sort, q=q,
+                                             allow_nsfw=prefs["nsfw"], boost_themes=prefs["themes"],
+                                             filter_themes=fthemes)
                     if not refresh:
                         cache_set(key, memes)
             finally:
@@ -603,12 +608,8 @@ def maybe_start_scheduler():
     min_interval = float(os.environ.get("FETCH_MIN_INTERVAL", "3600"))
 
     def loop():
+        time.sleep(15)
         while True:
-            now = time.localtime()
-            target = time.mktime((now.tm_year, now.tm_mon, now.tm_mday, hour, 0, 0, 0, 0, -1))
-            if target <= time.time():
-                target += 86400
-            time.sleep(target - time.time())
             try:
                 conn = get_db()
                 try:
@@ -618,6 +619,11 @@ def maybe_start_scheduler():
                     conn.close()
             except Exception as exc:
                 print(f"scheduled refresh failed: {exc}")
+            now = time.localtime()
+            target = time.mktime((now.tm_year, now.tm_mon, now.tm_mday, hour, 0, 0, 0, 0, -1))
+            if target <= time.time():
+                target += 86400
+            time.sleep(target - time.time())
 
     t = threading.Thread(target=loop, daemon=True)
     t.start()

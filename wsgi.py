@@ -83,6 +83,9 @@ def application(environ, start_response):
                 if refresh:
                     rogu.refresh_from_web(conn, q=q, sort=sort)
                 memes = rogu.ranked_memes(conn, sort=sort, q=q, allow_nsfw=prefs["nsfw"], boost_themes=prefs["themes"], filter_themes=fthemes)
+                if not refresh and not memes and not q and not fthemes:
+                    rogu.refresh_from_web(conn, q=q, sort=sort, force=True)
+                    memes = rogu.ranked_memes(conn, sort=sort, q=q, allow_nsfw=prefs["nsfw"], boost_themes=prefs["themes"], filter_themes=fthemes)
                 if not refresh:
                     rogu.cache_set(key, memes)
             return _json_response(start_response, {"memes": memes, "prefs": prefs})
