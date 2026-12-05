@@ -69,9 +69,20 @@ python3 chat_adapter.py   # adapter on :8001
 | **Discord** | Developer Portal → create app → add a bot → Interactions Endpoint URL `https://<host>/discord` (register a `/rogu` slash command). The adapter pattern is identical: verify the signature header, parse the message text, reply with the meme. |
 | **Microsoft Teams** | Azure Bot / Teams app manifest with a messaging endpoint pointing at the adapter; same request/response pattern as Google Chat. |
 
-In chat, just say: `@rogu rick and morty`, or use a slash command — `/rogu dark tech`,
-`/hoedown`, `/goodmorningusa`, `/raiderdave` (all American Dad! catchphrases).
-The reply includes the meme image, score, and a link back to rogu to vote.
+### Chat commands
+
+All commands are American Dad! catchphrases and take an optional search query.
+Mention the bot in any space (`@rogu <query>`) or use a slash command:
+
+| Command | Catchphrase origin | Example |
+|---|---|---|
+| `/rogu <query>` | Rogu's name-as-exclamation | `/rogu rick and morty` |
+| `/hoedown <query>` | "Rogu Hoedown" song | `/hoedown dad joke` |
+| `/goodmorningusa <query>` | Stan's theme song "Good Morning, USA!" | `/goodmorningusa dark tech` |
+| `/raiderdave <query>` | Roger's persona battle cry "RAIDER DAVE!" | `/raiderdave funeral` |
+
+No query returns the current dankest meme. The reply includes the meme image,
+score, dankness, and a link back to rogu to like/dislike it.
 
 ### Bot profile picture
 
