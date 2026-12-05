@@ -77,6 +77,54 @@ async function savePrefs() {
 document.getElementById("pref-nsfw").addEventListener("change", savePrefs);
 document.querySelectorAll(".pref-theme").forEach(cb => cb.addEventListener("change", savePrefs));
 
+async function loadSources() {
+  const data = await api("/api/sources");
+  const list = document.getElementById("source-list");
+  list.innerHTML = "";
+  for (const s of data.sources) {
+    const row = document.createElement("label");
+    row.className = "source-row";
+    row.innerHTML = `<input type="checkbox" ${s.enabled ? "checked" : ""}> r/${escapeHtml(s.value)}
+      <button type="button" class="source-del" data-id="${s.id}" title="remove">✕</button>`;
+    row.querySelector("input").addEventListener("change", async (e) => {
+      await api("/api/sources", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "toggle", id: s.id, enabled: e.target.checked }) });
+      loadMemes(true);
+    });
+    row.querySelector(".source-del").addEventListener("click", async () => {
+      await api("/api/sources", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "remove", id: s.id }) });
+      loadSources();
+      loadMemes();
+    });
+    list.appendChild(row);
+  }
+}
+
+document.getElementById("source-add-btn").addEventListener("click", async () => {
+  const input = document.getElementById("source-input");
+  const value = input.value.trim();
+  if (!value) return;
+  await api("/api/sources", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "add", value }) });
+  input.value = "";
+  loadSources();
+  loadMemes(true);
+});
+
+async function loadSourceBoard() {
+  const data = await api("/api/source-board");
+  const el = document.getElementById("source-board");
+  el.innerHTML = "";
+  for (const s of data.sources) {
+    const li = document.createElement("li");
+    li.innerHTML = `<b>r/${escapeHtml(s.source)}</b>
+      dankness ${s.dankness}% · ${s.ups}▲ ${s.downs}▼ · ${s.memes} memes`;
+    el.appendChild(li);
+  }
+  if (!data.sources.length) el.innerHTML = '<li class="meta">No sources yet.</li>';
+}
+
 async function loadLeaderboard() {
   const data = await api("/api/leaderboard");
   leaderboardEl.innerHTML = "";
@@ -109,6 +157,7 @@ feed.addEventListener("click", async (e) => {
       b.classList.toggle("voted", Number(b.dataset.dir) === Number(dir));
     });
     loadLeaderboard();
+    loadSourceBoard();
     return;
   }
   const reportBtn = e.target.closest(".report-btn");
@@ -145,3 +194,5 @@ document.getElementById("sort-tabs").addEventListener("click", (e) => {
 })();
 loadMemes();
 loadLeaderboard();
+loadSources();
+loadSourceBoard();

@@ -133,3 +133,14 @@ aside h2 { font-size: 1rem; margin: 4px 0 10px; }
   vertical-align: middle;
 }
 .theme-badge.nsfw { background: #b91c1c; }
+#source-list { display: flex; flex-direction: column; gap: 4px; max-height: 180px; overflow-y: auto; }
+.source-row { font-size: 0.85rem; display: flex; gap: 6px; align-items: center; }
+.source-row .source-del { margin-left: auto; padding: 0 8px; font-size: 0.75rem; color: var(--muted); }
+.source-add { display: flex; gap: 6px; margin-top: 6px; }
+.source-add input {
+  flex: 1; padding: 6px 10px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text);
+}
+#source-board li { margin-bottom: 10px; font-size: 0.85rem; color: var(--muted); }
+#source-board li b { color: var(--text); }
+aside h2 { margin-top: 18px; }

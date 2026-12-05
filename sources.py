@@ -3,7 +3,10 @@ import urllib.request
 import urllib.parse
 
 USER_AGENT = "rogu/1.0 (local personal meme aggregator)"
-SUBREDDITS = ["memes", "dankmemes", "meme", "PrequelMemes", "wholesomememes"]
+DEFAULT_SUBREDDITS = [
+    "memes", "dankmemes", "meme", "PrequelMemes", "wholesomememes",
+    "comedyheaven", "terriblefacebookmemes", "okbuddyretard", "196", "dank_memes",
+]
 IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".gif", ".webp")
 
 
@@ -63,10 +66,10 @@ def _fetch_listing(subreddit, sort, q=None, limit=25):
     return out
 
 
-def search_memes(q=None, sort="hot", limit=25):
+def search_memes(q=None, sort="hot", limit=25, subreddits=None):
     seen = set()
     results = []
-    for sub in SUBREDDITS:
+    for sub in (subreddits or DEFAULT_SUBREDDITS):
         for meme in _fetch_listing(sub, sort if sort in ("hot", "new", "top") else "hot", q, limit):
             if meme["id"] not in seen:
                 seen.add(meme["id"])
