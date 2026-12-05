@@ -126,6 +126,36 @@ async function loadSourceBoard() {
   if (!data.sources.length) el.innerHTML = '<li class="meta">No sources yet.</li>';
 }
 
+let progressTimer = null;
+
+function showProgress(label) {
+  const wrap = document.getElementById("progress-wrap");
+  document.getElementById("progress-label").textContent = label || "Searching for the dankiest chronic memes...";
+  document.getElementById("progress-bar").style.width = "5%";
+  wrap.hidden = false;
+}
+
+function hideProgress() {
+  document.getElementById("progress-wrap").hidden = true;
+  if (progressTimer) { clearInterval(progressTimer); progressTimer = null; }
+}
+
+async function pollProgress() {
+  try {
+    const p = await api("/api/progress");
+    if (!p.active) { hideProgress(); return; }
+    showProgress(p.label);
+    const pct = p.total ? Math.min(95, Math.round((p.done / p.total) * 100)) : 50;
+    document.getElementById("progress-bar").style.width = pct + "%";
+  } catch (e) { hideProgress(); }
+}
+
+function startProgressPolling() {
+  showProgress();
+  if (progressTimer) clearInterval(progressTimer);
+  progressTimer = setInterval(pollProgress, 500);
+}
+
 async function loadLeaderboard() {
   const data = await api("/api/leaderboard");
   leaderboardEl.innerHTML = "";
@@ -190,10 +220,14 @@ document.getElementById("theme-search-btn").addEventListener("click", () => {
   state.themes = themes;
   state.q = "";
   document.getElementById("search-input").value = "";
-  loadMemes(true);
+  startProgressPolling();
+  loadMemes(true).finally(() => pollProgress());
 });
 
-document.getElementById("refresh-btn").addEventListener("click", () => loadMemes(true));
+document.getElementById("refresh-btn").addEventListener("click", () => {
+  startProgressPolling();
+  loadMemes(true).finally(() => pollProgress());
+});
 
 document.getElementById("sort-tabs").addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-sort]");
@@ -206,6 +240,8 @@ document.getElementById("sort-tabs").addEventListener("click", (e) => {
 (async () => {
   const data = await api("/api/prefs");
   applyPrefs(data.prefs);
+  const p = await api("/api/progress");
+  if (p.active) startProgressPolling();
 })();
 loadMemes();
 loadLeaderboard();

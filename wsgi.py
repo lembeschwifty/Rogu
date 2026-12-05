@@ -88,6 +88,8 @@ def application(environ, start_response):
             return _json_response(start_response, {"leaderboard": rogu.community_leaderboard(conn)})
         if method == "GET" and path == "/api/source-board":
             return _json_response(start_response, {"sources": rogu.source_leaderboard(conn)})
+        if method == "GET" and path == "/api/progress":
+            return _json_response(start_response, rogu.progress_snapshot())
         if method == "GET" and path == "/api/sources":
             rows = conn.execute("SELECT id, kind, value, enabled FROM sources ORDER BY enabled DESC, value").fetchall()
             return _json_response(start_response, {"sources": [dict(r) for r in rows]})

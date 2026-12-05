@@ -143,4 +143,14 @@ aside h2 { font-size: 1rem; margin: 4px 0 10px; }
 }
 #source-board li { margin-bottom: 10px; font-size: 0.85rem; color: var(--muted); }
 #source-board li b { color: var(--text); }
+#progress-wrap { margin-top: 12px; max-width: 480px; }
+#progress-label { color: var(--muted); font-size: 0.8rem; margin-bottom: 4px; }
+#progress-track {
+  height: 8px; border-radius: 6px; background: var(--panel);
+  border: 1px solid var(--border); overflow: hidden;
+}
+#progress-bar {
+  height: 100%; width: 0; background: var(--accent);
+  transition: width 0.4s ease;
+}
 aside h2 { margin-top: 18px; }

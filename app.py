@@ -83,6 +83,18 @@ CACHE_TTL = float(os.environ.get("CACHE_TTL", "60"))
 FETCH_MIN_INTERVAL = float(os.environ.get("FETCH_MIN_INTERVAL", "3600"))
 _cache = {}
 _cache_lock = threading.Lock()
+_progress = {"active": False, "total": 0, "done": 0, "label": ""}
+_progress_lock = threading.Lock()
+
+
+def progress_snapshot():
+    with _progress_lock:
+        return dict(_progress)
+
+
+def progress_set(**kw):
+    with _progress_lock:
+        _progress.update(kw)
 
 
 def cache_get(key):
@@ -186,15 +198,22 @@ def store_meme(conn, meme):
 def refresh_from_web(conn, q=None, sort="hot", force=True):
     fetched = 0
     now = time.time()
-    for sub in enabled_subreddits(conn):
-        row = conn.execute("SELECT id, last_fetched FROM sources WHERE kind = 'subreddit' AND value = ?", (sub,)).fetchone()
-        if not force and row and now - row["last_fetched"] < FETCH_MIN_INTERVAL:
-            continue
-        for meme in sources.search_memes(q=q, sort=sort, subreddits=[sub]):
-            fetched += _ingest(conn, meme)
-        if row:
-            conn.execute("UPDATE sources SET last_fetched = ? WHERE id = ?", (now, row["id"]))
-            conn.commit()
+    subs = enabled_subreddits(conn)
+    progress_set(active=True, total=len(subs), done=0, label="Searching for the dankiest chronic memes...")
+    try:
+        for i, sub in enumerate(subs):
+            row = conn.execute("SELECT id, last_fetched FROM sources WHERE kind = 'subreddit' AND value = ?", (sub,)).fetchone()
+            if not force and row and now - row["last_fetched"] < FETCH_MIN_INTERVAL:
+                progress_set(done=i + 1)
+                continue
+            for meme in sources.search_memes(q=q, sort=sort, subreddits=[sub]):
+                fetched += _ingest(conn, meme)
+            if row:
+                conn.execute("UPDATE sources SET last_fetched = ? WHERE id = ?", (now, row["id"]))
+                conn.commit()
+            progress_set(done=i + 1)
+    finally:
+        progress_set(active=False, label="")
     clear_cache()
     return fetched
 
@@ -453,6 +472,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._send_json({"prefs": get_prefs(conn, voter)})
             finally:
                 conn.close()
+            return
+        if path == "/api/progress":
+            self._send_json(progress_snapshot())
             return
         if path == "/api/sources":
             conn = get_db()
