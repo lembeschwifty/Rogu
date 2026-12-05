@@ -11,8 +11,13 @@ users up/down-vote to curate the best selection.
 ## What it does
 
 - **Searches the internet for memes** — pulls posts from public Reddit meme
-  communities (r/memes, r/dankmemes, r/meme, r/PrequelMemes, r/wholesomememes)
-  via their public JSON endpoints.
+  communities via their public JSON endpoints. The default source list covers
+  r/memes, r/dankmemes, r/PrequelMemes, r/comedyheaven, r/terriblefacebookmemes,
+  r/okbuddyretard and more — and **you can configure sources**: add any subreddit,
+  or disable/remove existing ones, in the Preferences panel.
+- **Dankest Sources board** — likes/dislikes don't just rank memes, they rank the
+  sources themselves: each subreddit gets a Wilson-score dankness rating, and
+  high-dankness sources give their memes a small ranking boost.
 - **Ranking system** — Hot (time-decayed score), Top (all-time), New, plus a
   **Community Leaderboard** rated with a Wilson-score "dankness" percentage.
 - **Community curation** — one vote per browser (cookie-based), changeable,
@@ -84,6 +89,8 @@ Set it as the app icon/avatar on each platform:
 
 - `GET /api/memes?sort=hot|top|new&q=...&refresh=1` — ranked memes (+ current prefs).
 - `GET /api/leaderboard` — community-curated top memes.
+- `GET /api/sources` — configured meme sources; `POST /api/sources` — `{"action": "add"|"toggle"|"remove", ...}`.
+- `GET /api/source-board` — per-source dankness leaderboard from votes.
 - `GET/POST /api/prefs` — `{"nsfw": bool, "themes": ["dark","tech","dad","rickmorty"]}`.
 - `POST /api/vote` — `{"meme_id": "...", "dir": 1|-1|0}`.
 - `POST /api/report` — `{"meme_id": "...", "reason": "..."}`.

@@ -28,18 +28,23 @@ SAMPLES = [
 ]
 
 
+SUBREDDITS = ["memes", "dankmemes", "PrequelMemes", "comedyheaven",
+             "okbuddyretard", "wholesomememes", "meme", "terriblefacebookmemes"]
+
+
 def main():
     conn = get_db()
     now = time.time()
-    for mid, title, image, score, nsfw in SAMPLES:
+    for i, (mid, title, image, score, nsfw) in enumerate(SAMPLES):
+        sub = SUBREDDITS[i % len(SUBREDDITS)]
         store_meme(conn, {
             "id": mid,
             "title": title,
             "image": image,
             "url": image,
-            "permalink": "https://www.reddit.com/r/memes/",
+            "permalink": f"https://www.reddit.com/r/{sub}/",
             "author": "demo_user",
-            "subreddit": "memes",
+            "subreddit": sub,
             "source_score": score,
             "created_utc": now - (hash(mid) % 48) * 3600,
             "over_18": nsfw,
