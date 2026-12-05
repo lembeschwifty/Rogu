@@ -42,8 +42,8 @@ works:
 - **Startup file:** `passenger_wsgi.py` (shim included in this repo; it just
   re-exports `application` from `wsgi.py`). If the UI insists on `wsgi.py`,
   that works too — the default entry point `application` exists there as well.
-- Passenger picks the system Python 3; rogu needs 3.8+, which any current
-  host provides. No pip packages to install.
+- Passenger picks the system Python 3; rogu needs 3.6+ (works on 3.6.8).
+  No pip packages to install.
 - Environment variables (adapter app): add them via the app panel's env-var
   fields if present, otherwise put them in an `.htaccess` in the app root:
   `SetEnv ROGU_API_URL https://rogu.example.com`
