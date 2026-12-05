@@ -25,6 +25,17 @@ header {
 }
 h1 { margin: 0; font-size: 1.5rem; }
 .tagline { margin: 4px 0 12px; color: var(--muted); font-size: 0.9rem; }
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand-img { width: 56px; height: 56px; border-radius: 12px; border: 1px solid var(--border); }
+#main-menu { display: flex; gap: 8px; margin: 10px 0 12px; }
+#main-menu a {
+  padding: 6px 14px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--panel); color: var(--text); text-decoration: none; font-size: 0.9rem;
+}
+#main-menu a.active, #main-menu a:hover { background: var(--accent); border-color: var(--accent); color: #fff; }
+main.page { display: block; max-width: 760px; }
+.about-img { float: right; width: 140px; border-radius: 12px; margin: 0 0 10px 14px; border: 1px solid var(--border); }
+.about-card p { line-height: 1.5; color: var(--text); }
 #search-form { display: flex; gap: 8px; flex-wrap: wrap; }
 #search-input {
   flex: 1;
@@ -143,4 +154,14 @@ aside h2 { font-size: 1rem; margin: 4px 0 10px; }
 }
 #source-board li { margin-bottom: 10px; font-size: 0.85rem; color: var(--muted); }
 #source-board li b { color: var(--text); }
+#progress-wrap { margin-top: 12px; max-width: 480px; }
+#progress-label { color: var(--muted); font-size: 0.8rem; margin-bottom: 4px; }
+#progress-track {
+  height: 8px; border-radius: 6px; background: var(--panel);
+  border: 1px solid var(--border); overflow: hidden;
+}
+#progress-bar {
+  height: 100%; width: 0; background: var(--accent);
+  transition: width 0.4s ease;
+}
 aside h2 { margin-top: 18px; }

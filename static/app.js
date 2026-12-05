@@ -1,4 +1,4 @@
-const state = { sort: "hot", q: "" };
+const state = { sort: "hot", q: "", themes: "" };
 const feed = document.getElementById("feed");
 const leaderboardEl = document.getElementById("leaderboard");
 
@@ -44,6 +44,7 @@ async function loadMemes(refresh = false) {
   feed.innerHTML = '<p class="loading">Loading memes...</p>';
   const params = new URLSearchParams({ sort: state.sort });
   if (state.q) params.set("q", state.q);
+  if (state.themes) params.set("themes", state.themes);
   if (refresh) params.set("refresh", "1");
   const data = await api("/api/memes?" + params);
   applyPrefs(data.prefs);
@@ -125,6 +126,36 @@ async function loadSourceBoard() {
   if (!data.sources.length) el.innerHTML = '<li class="meta">No sources yet.</li>';
 }
 
+let progressTimer = null;
+
+function showProgress(label) {
+  const wrap = document.getElementById("progress-wrap");
+  document.getElementById("progress-label").textContent = label || "Searching for the dankiest chronic memes...";
+  document.getElementById("progress-bar").style.width = "5%";
+  wrap.hidden = false;
+}
+
+function hideProgress() {
+  document.getElementById("progress-wrap").hidden = true;
+  if (progressTimer) { clearInterval(progressTimer); progressTimer = null; }
+}
+
+async function pollProgress() {
+  try {
+    const p = await api("/api/progress");
+    if (!p.active) { hideProgress(); return; }
+    showProgress(p.label);
+    const pct = p.total ? Math.min(95, Math.round((p.done / p.total) * 100)) : 50;
+    document.getElementById("progress-bar").style.width = pct + "%";
+  } catch (e) { hideProgress(); }
+}
+
+function startProgressPolling() {
+  showProgress();
+  if (progressTimer) clearInterval(progressTimer);
+  progressTimer = setInterval(pollProgress, 500);
+}
+
 async function loadLeaderboard() {
   const data = await api("/api/leaderboard");
   leaderboardEl.innerHTML = "";
@@ -175,10 +206,28 @@ feed.addEventListener("click", async (e) => {
 document.getElementById("search-form").addEventListener("submit", (e) => {
   e.preventDefault();
   state.q = document.getElementById("search-input").value.trim();
+  state.themes = "";
   loadMemes();
 });
 
-document.getElementById("refresh-btn").addEventListener("click", () => loadMemes(true));
+document.getElementById("theme-search-btn").addEventListener("click", () => {
+  const themes = [...document.querySelectorAll(".pref-theme:checked")].map(cb => cb.value).join(",");
+  if (!themes) {
+    state.themes = "";
+    loadMemes();
+    return;
+  }
+  state.themes = themes;
+  state.q = "";
+  document.getElementById("search-input").value = "";
+  startProgressPolling();
+  loadMemes(true).finally(() => pollProgress());
+});
+
+document.getElementById("refresh-btn").addEventListener("click", () => {
+  startProgressPolling();
+  loadMemes(true).finally(() => pollProgress());
+});
 
 document.getElementById("sort-tabs").addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-sort]");
@@ -191,6 +240,8 @@ document.getElementById("sort-tabs").addEventListener("click", (e) => {
 (async () => {
   const data = await api("/api/prefs");
   applyPrefs(data.prefs);
+  const p = await api("/api/progress");
+  if (p.active) startProgressPolling();
 })();
 loadMemes();
 loadLeaderboard();

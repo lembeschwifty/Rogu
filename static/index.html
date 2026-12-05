@@ -3,18 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>rogu</title>
+<title>Rogu</title>
+<link rel="icon" type="image/png" href="/static/favicon.png">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header>
-  <h1>rogu</h1>
-  <p class="tagline">Search the internet. Vote. Curate the dankest.</p>
+  <div class="brand">
+    <img src="/static/rogu.png" alt="Rogu" class="brand-img">
+    <div>
+      <h1>Rogu</h1>
+      <p class="tagline">I am Rogu. You are welcome. Search the internet. Vote. Curate the dankest.</p>
+    </div>
+  </div>
+  <nav id="main-menu">
+    <a href="/" class="active">Home</a>
+    <a href="/about.html">What is Rogu?</a>
+  </nav>
   <form id="search-form">
     <input id="search-input" type="search" placeholder="Search memes..." autocomplete="off">
     <button type="submit">Search</button>
     <button type="button" id="refresh-btn" title="Pull fresh memes from the internet">Refresh</button>
   </form>
+  <div id="progress-wrap" hidden>
+    <div id="progress-label">Searching for the dankiest chronic memes...</div>
+    <div id="progress-track"><div id="progress-bar"></div></div>
+  </div>
   <nav id="sort-tabs">
     <button data-sort="hot" class="active">Hot</button>
     <button data-sort="top">Top</button>
@@ -34,6 +48,7 @@
         <label><input type="checkbox" class="pref-theme" value="tech"> Dark tech humor</label>
         <label><input type="checkbox" class="pref-theme" value="dad"> American dad references</label>
         <label><input type="checkbox" class="pref-theme" value="rickmorty"> Rick and Morty references</label>
+        <button type="button" id="theme-search-btn">Search selected themes</button>
       </fieldset>
       <fieldset>
         <legend>Meme sources (subreddits)</legend>
