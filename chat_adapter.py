@@ -108,8 +108,22 @@ class Handler(BaseHTTPRequestHandler):
         return hmac.compare_digest(digest, sig)
 
     def do_GET(self):
-        if urlparse_path(self.path) == "/health":
+        path = urlparse_path(self.path)
+        if path == "/health":
             self._send_json({"ok": True, "rogu": ROGU_API_URL})
+        elif path == "/avatar":
+            avatar = os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs", "rogu-avatar.png")
+            try:
+                with open(avatar, "rb") as f:
+                    body = f.read()
+            except OSError:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         else:
             self.send_error(404)
 

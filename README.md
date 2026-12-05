@@ -67,6 +67,18 @@ python3 chat_adapter.py   # adapter on :8001
 In chat, just say: `@rogu rick and morty` or `/rogu dark tech` (alias: `/hoedown`).
 The reply includes the meme image, score, and a link back to rogu to vote.
 
+### Bot profile picture
+
+Rogu's face is in `docs/rogu-avatar.png` (square 586×586 crop of `docs/rogu.png`).
+Set it as the app icon/avatar on each platform:
+
+| Platform | Where to set it |
+|---|---|
+| **Slack** | App config → *Basic Information* → **App Icon** → upload `docs/rogu-avatar.png`. |
+| **Google Chat** | Chat app *Configuration* → **Avatar URL** → `https://<host>/avatar` (the adapter serves the PNG at that path). |
+| **Discord** | Developer Portal → *General Information* → **App Icon** → upload `docs/rogu-avatar.png`. |
+| **Microsoft Teams** | App manifest: `icons.color` (192×192) and `icons.outline` (32×32) → use `docs/rogu-avatar.png`. |
+
 ## API
 
 - `GET /api/memes?sort=hot|top|new&q=...&refresh=1` — ranked memes (+ current prefs).
