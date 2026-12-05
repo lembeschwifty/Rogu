@@ -36,6 +36,7 @@ h1 { margin: 0; font-size: 1.5rem; }
 main.page { display: block; max-width: 760px; }
 .about-img { float: right; width: 140px; border-radius: 12px; margin: 0 0 10px 14px; border: 1px solid var(--border); }
 .about-card p { line-height: 1.5; color: var(--text); }
+#refresh-status { color: var(--muted); font-size: 0.75rem; margin-top: 6px; }
 #search-form { display: flex; gap: 8px; flex-wrap: wrap; }
 #search-input {
   flex: 1;
@@ -59,13 +60,32 @@ button:hover { border-color: var(--accent); }
 #sort-tabs button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 main {
   display: grid;
-  grid-template-columns: 1fr 300px;
+  grid-template-columns: minmax(0, 640px) 300px;
   gap: 20px;
   padding: 20px 24px;
-  max-width: 1200px;
+  max-width: 1020px;
   margin: 0 auto;
+  justify-content: center;
 }
-@media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+#feed { min-width: 0; }
+#scroll-sentinel { height: 1px; }
+@media (max-width: 800px) {
+  main { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  header { padding: 12px 14px 10px; }
+  .brand-img { width: 42px; height: 42px; }
+  h1 { font-size: 1.2rem; }
+  .tagline { font-size: 0.8rem; }
+  #search-form { flex-direction: column; }
+  #search-form button { width: 100%; }
+  #main-menu a, #sort-tabs button { flex: 1; text-align: center; }
+  #sort-tabs, #main-menu { display: flex; }
+  .card { flex-direction: column; }
+  .rank-badge { min-width: 0; width: 100%; border-right: none; border-bottom: 1px solid var(--border); padding: 4px 0; }
+  .card img { max-height: 300px; }
+  aside { position: static; }
+  .settings-body { max-width: none; }
+  button { min-height: 40px; }
+}
 aside {
   background: var(--panel);
   border: 1px solid var(--border);

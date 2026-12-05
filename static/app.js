@@ -1,4 +1,5 @@
-const state = { sort: "hot", q: "", themes: "" };
+const state = { sort: "hot", q: "", themes: "", offset: 0, loading: false, done: false };
+const PAGE_SIZE = 20;
 const feed = document.getElementById("feed");
 const leaderboardEl = document.getElementById("leaderboard");
 
@@ -40,23 +41,44 @@ function memeCard(m, rank) {
   return card;
 }
 
-async function loadMemes(refresh = false) {
-  feed.innerHTML = '<p class="loading">Loading memes...</p>';
-  const params = new URLSearchParams({ sort: state.sort });
+async function loadMemes(refresh = false, append = false) {
+  if (state.loading) return;
+  state.loading = true;
+  if (!append) {
+    state.offset = 0;
+    state.done = false;
+    feed.innerHTML = '<p class="loading">Loading memes...</p>';
+  }
+  const params = new URLSearchParams({ sort: state.sort, limit: PAGE_SIZE, offset: state.offset });
   if (state.q) params.set("q", state.q);
   if (state.themes) params.set("themes", state.themes);
   if (refresh) params.set("refresh", "1");
   const data = await api("/api/memes?" + params);
   applyPrefs(data.prefs);
-  feed.innerHTML = "";
-  if (!data.memes.length) {
+  if (!append) feed.innerHTML = "";
+  if (!data.memes.length && !append) {
     feed.innerHTML = '<p class="loading">No memes found. Try Refresh to pull from the internet.</p>';
+    if (!state.q && !state.themes && !refresh) loadMemes(true);
+    state.loading = false;
     return;
   }
-  data.memes.forEach((m, i) => feed.appendChild(memeCard(m, i + 1)));
-  if (!data.memes.length && !state.q && !state.themes && !refresh) {
-    loadMemes(true);
-  }
+  const base = state.offset;
+  data.memes.forEach((m, i) => feed.appendChild(memeCard(m, base + i + 1)));
+  state.offset += data.memes.length;
+  if (data.memes.length < PAGE_SIZE) state.done = true;
+  state.loading = false;
+}
+
+function setupInfiniteScroll() {
+  const sentinel = document.createElement("div");
+  sentinel.id = "scroll-sentinel";
+  feed.parentNode.insertBefore(sentinel, feed.nextSibling);
+  const obs = new IntersectionObserver((entries) => {
+    if (entries[0].isIntersecting && !state.done && !state.loading) {
+      loadMemes(false, true);
+    }
+  });
+  obs.observe(sentinel);
 }
 
 function applyPrefs(prefs) {
@@ -245,8 +267,10 @@ document.getElementById("sort-tabs").addEventListener("click", (e) => {
   applyPrefs(data.prefs);
   const p = await api("/api/progress");
   if (p.active) startProgressPolling();
+  loadRefreshStatus();
 })();
 loadMemes();
+setupInfiniteScroll();
 loadLeaderboard();
 loadSources();
 loadSourceBoard();

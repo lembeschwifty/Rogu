@@ -77,6 +77,10 @@ CREATE TABLE IF NOT EXISTS index_terms (
     meme_id TEXT NOT NULL,
     PRIMARY KEY (term, meme_id)
 );
+CREATE TABLE IF NOT EXISTS meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 CACHE_TTL = float(os.environ.get("CACHE_TTL", "60"))
@@ -89,7 +93,18 @@ _progress_lock = threading.Lock()
 
 def progress_snapshot():
     with _progress_lock:
-        return dict(_progress)
+        snap = dict(_progress)
+    conn = get_db()
+    try:
+        row = conn.execute("SELECT value FROM meta WHERE key = 'last_refresh'").fetchone()
+        snap["last_refresh"] = float(row["value"]) if row else None
+        row = conn.execute("SELECT value FROM meta WHERE key = 'last_ingested'").fetchone()
+        snap["last_ingested"] = int(row["value"]) if row else 0
+    finally:
+        conn.close()
+    snap["scheduler_running"] = _scheduler_started
+    snap["refresh_hour"] = int(os.environ.get("REFRESH_HOUR", "3"))
+    return snap
 
 
 def progress_set(**kw):
@@ -214,6 +229,9 @@ def refresh_from_web(conn, q=None, sort="hot", force=True):
             progress_set(done=i + 1)
     finally:
         progress_set(active=False, label="")
+    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_refresh', ?)", (str(time.time()),))
+    conn.execute("INSERT OR REPLACE INTO meta (key, value) VALUES ('last_ingested', ?)", (str(fetched),))
+    conn.commit()
     clear_cache()
     return fetched
 
@@ -285,7 +303,7 @@ def source_leaderboard(conn):
     return board
 
 
-def ranked_memes(conn, sort="hot", q=None, limit=60, allow_nsfw=False, boost_themes=(), filter_themes=()):
+def ranked_memes(conn, sort="hot", q=None, limit=60, offset=0, allow_nsfw=False, boost_themes=(), filter_themes=()):
     now = time.time()
     src_wilson = source_dankness_map(conn)
     where = "WHERE h.meme_id IS NULL AND (m.nsfw = 0 OR ?)"
@@ -352,7 +370,7 @@ def ranked_memes(conn, sort="hot", q=None, limit=60, allow_nsfw=False, boost_the
         out.sort(key=lambda m: m["created_utc"], reverse=True)
     else:
         out.sort(key=lambda m: m["rank_score"], reverse=True)
-    return out[:limit]
+    return out[offset:offset + limit]
 
 
 def community_leaderboard(conn, limit=20):
@@ -455,17 +473,19 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 prefs = get_prefs(conn, voter)
                 fthemes = tuple(t for t in (qs.get("themes", [""])[0].split(",") if qs.get("themes") else []) if t in moderation.THEMES)
-                key = ("memes", sort, q, prefs["nsfw"], tuple(prefs["themes"]), fthemes)
+                offset = int(qs.get("offset", ["0"])[0] or 0)
+                limit = min(max(int(qs.get("limit", ["60"])[0] or 60), 1), 100)
+                key = ("memes", sort, q, offset, limit, prefs["nsfw"], tuple(prefs["themes"]), fthemes)
                 memes = None if refresh else cache_get(key)
                 if memes is None:
                     if refresh:
                         refresh_from_web(conn, q=q, sort=sort)
-                    memes = ranked_memes(conn, sort=sort, q=q,
+                    memes = ranked_memes(conn, sort=sort, q=q, offset=offset, limit=limit,
                                          allow_nsfw=prefs["nsfw"], boost_themes=prefs["themes"],
                                          filter_themes=fthemes)
-                    if not refresh and not memes and not q and not fthemes:
+                    if not refresh and not memes and not q and not fthemes and offset == 0:
                         refresh_from_web(conn, q=q, sort=sort, force=True)
-                        memes = ranked_memes(conn, sort=sort, q=q,
+                        memes = ranked_memes(conn, sort=sort, q=q, offset=offset, limit=limit,
                                              allow_nsfw=prefs["nsfw"], boost_themes=prefs["themes"],
                                              filter_themes=fthemes)
                     if not refresh:
